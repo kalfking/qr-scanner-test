@@ -6,17 +6,43 @@ document.addEventListener("DOMContentLoaded", function () {
     const scanAgainBtn = document.getElementById("scan-again");
     let scanning = false;
 
+    if (!canvas) {
+        scanResult.innerHTML = `<p style="color: red;">Error: Unable to initialize canvas rendering context.</p>`;
+        return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        scanResult.innerHTML = `<p style="color: red;">Error: Camera access is not supported in this browser.</p>`;
+        return;
+    }
+
     navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
         .then(function (stream) {
             video.srcObject = stream;
             video.setAttribute("playsinline", true);
-            video.play();
+            return video.play();
+        })
+        .then(function () {
             scanning = true;
             requestAnimationFrame(tick);
+        })
+        .catch(function (error) {
+            console.error("Camera initialization failed:", error);
+            scanResult.innerHTML = `<p style="color: red;">Error: Could not access camera. ${error.message || "Please check permissions."}</p>`;
+            scanAgainBtn.style.display = "block";
         });
 
     function tick() {
-        if (scanning) {
+        if (!scanning) {
+            return;
+        }
+
+        try {
+            if (video.readyState < video.HAVE_CURRENT_DATA) {
+                requestAnimationFrame(tick);
+                return;
+            }
+
             canvas.drawImage(video, 0, 0, canvasElement.width, canvasElement.height);
             let imageData = canvas.getImageData(0, 0, canvasElement.width, canvasElement.height);
             let code = jsQR(imageData.data, imageData.width, imageData.height, {
@@ -25,19 +51,35 @@ document.addEventListener("DOMContentLoaded", function () {
 
             if (code) {
                 scanning = false;
-                video.srcObject.getTracks().forEach(track => track.stop());
-
+                stopVideoStream();
                 fetchGuestDetails(code.data);
             } else {
                 requestAnimationFrame(tick);
             }
+        } catch (error) {
+            console.error("Error during QR scanning:", error);
+            scanning = false;
+            stopVideoStream();
+            scanResult.innerHTML = `<p style="color: red;">Error during scanning: ${error.message}</p>`;
+            scanAgainBtn.style.display = "block";
+        }
+    }
+
+    function stopVideoStream() {
+        if (video.srcObject) {
+            video.srcObject.getTracks().forEach(track => track.stop());
         }
     }
 
     function fetchGuestDetails(qrCode) {
         fetch("https://raw.githubusercontent.com/kalfking-qr-scanner/main/guests.json")
-            .then(response => response.json())
-            .then(data => {
+            .then(function (response) {
+                if (!response.ok) {
+                    throw new Error(`Server responded with status ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(function (data) {
                 let guest = data.find(g => g.id === qrCode);
                 if (guest) {
                     scanResult.innerHTML = `
@@ -52,8 +94,10 @@ document.addEventListener("DOMContentLoaded", function () {
                 }
                 scanAgainBtn.style.display = "block";
             })
-            .catch(error => {
-                scanResult.innerHTML = `<p style="color: red;">Error fetching guest details.</p>`;
+            .catch(function (error) {
+                console.error("Failed to fetch guest details:", error);
+                scanResult.innerHTML = `<p style="color: red;">Error fetching guest details: ${error.message}</p>`;
+                scanAgainBtn.style.display = "block";
             });
     }
 
