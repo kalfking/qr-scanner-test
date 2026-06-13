@@ -1,63 +1,49 @@
-document.addEventListener("DOMContentLoaded", function () {
-    const video = document.createElement("video");
-    const canvasElement = document.getElementById("canvas");
-    const canvas = canvasElement.getContext("2d");
-    const scanResult = document.getElementById("scan-result");
-    const scanAgainBtn = document.getElementById("scan-again");
-    let scanning = false;
+import { showError, showGuestCard } from "./utils/ui.js";
+import { startCamera, stopCamera } from "./utils/camera.js";
+import { scanFrame } from "./utils/scanner.js";
+import { fetchGuests, findGuest } from "./utils/api.js";
 
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
-        .then(function (stream) {
-            video.srcObject = stream;
-            video.setAttribute("playsinline", true);
-            video.play();
-            scanning = true;
-            requestAnimationFrame(tick);
-        });
+const video = document.createElement("video");
+const canvasElement = document.getElementById("canvas");
+const canvasCtx = canvasElement.getContext("2d");
+const scanResult = document.getElementById("scan-result");
+const scanAgainBtn = document.getElementById("scan-again");
+let scanning = false;
 
-    function tick() {
-        if (scanning) {
-            canvas.drawImage(video, 0, 0, canvasElement.width, canvasElement.height);
-            let imageData = canvas.getImageData(0, 0, canvasElement.width, canvasElement.height);
-            let code = jsQR(imageData.data, imageData.width, imageData.height, {
-                inversionAttempts: "dontInvert",
-            });
+function tick() {
+    if (!scanning) return;
 
-            if (code) {
-                scanning = false;
-                video.srcObject.getTracks().forEach(track => track.stop());
+    const code = scanFrame(canvasCtx, canvasElement, video);
+    if (code) {
+        scanning = false;
+        stopCamera(video);
+        handleScan(code.data);
+    } else {
+        requestAnimationFrame(tick);
+    }
+}
 
-                fetchGuestDetails(code.data);
+function handleScan(qrCode) {
+    fetchGuests()
+        .then(function (guests) {
+            const guest = findGuest(guests, qrCode);
+            if (guest) {
+                showGuestCard(scanResult, guest);
             } else {
-                requestAnimationFrame(tick);
+                showError(scanResult, "Guest not found!");
             }
-        }
-    }
+            scanAgainBtn.style.display = "block";
+        })
+        .catch(function () {
+            showError(scanResult, "Error fetching guest details.");
+        });
+}
 
-    function fetchGuestDetails(qrCode) {
-        fetch("https://raw.githubusercontent.com/kalfking-qr-scanner/main/guests.json")
-            .then(response => response.json())
-            .then(data => {
-                let guest = data.find(g => g.id === qrCode);
-                if (guest) {
-                    scanResult.innerHTML = `
-                        <h3>Guest Details:</h3>
-                        <p><strong>Name:</strong> ${guest.name}</p>
-                        <p><strong>Phone:</strong> ${guest.tel}</p>
-                        <p><strong>Website:</strong> <a href="${guest.url}" target="_blank">${guest.url}</a></p>
-                        <img src="https://raw.githubusercontent.com/kalfking-qr-scanner/main/public/${guest.logo}" width="100">
-                    `;
-                } else {
-                    scanResult.innerHTML = `<p style="color: red;">Guest not found!</p>`;
-                }
-                scanAgainBtn.style.display = "block";
-            })
-            .catch(error => {
-                scanResult.innerHTML = `<p style="color: red;">Error fetching guest details.</p>`;
-            });
-    }
+startCamera(video).then(function () {
+    scanning = true;
+    requestAnimationFrame(tick);
+});
 
-    scanAgainBtn.addEventListener("click", function () {
-        window.location.reload();
-    });
+scanAgainBtn.addEventListener("click", function () {
+    window.location.reload();
 });

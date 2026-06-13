@@ -35,3 +35,7 @@ h1 {
 #scan-again:hover {
     background-color: #0056b3;
 }
+
+.error-message {
+    color: red;
+}
