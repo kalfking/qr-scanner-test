@@ -1,0 +1,16 @@
+{
+  "name": "qr-scanner-test",
+  "version": "1.0.0",
+  "main": "script.js",
+  "scripts": {
+    "test": "jest --coverage",
+    "test:watch": "jest --watch"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "QR Scanner web application",
+  "devDependencies": {
+    "jest": "^30.4.2"
+  }
+}
